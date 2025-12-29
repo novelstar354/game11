@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>8 Ball Billiards Ultimate</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<style>
+body {
+  margin:0;
+  background: radial-gradient(#2b2b2b,#000);
+  font-family: sans-serif;
+  text-align:center;
+  color:white;
+}
+#ui{
+  padding:8px;
+}
+#info{
+  font-size:16px;
+  margin:6px;
+}
+canvas{
+  background: radial-gradient(circle at center,#1c6b3d 0%,#0b3b24 70%);
+  border:10px solid #4a2f12;
+  border-radius:16px;
+  touch-action:none;
+}
+#powerBox{
+  width:80%;
+  height:10px;
+  background:#333;
+  margin:8px auto;
+  border-radius:5px;
+  overflow:hidden;
+}
+#power{
+  height:100%;
+  width:0%;
+  background: linear-gradient(to right,lime,yellow,red);
+}
+button,select{
+  font-size:15px;
+  margin:3px;
+  padding:5px 10px;
+}
+</style>
+</head>
+<body>
+<div id="ui">
+<button onclick="startGame()">リスタート</button>
+<select id="cpuLevel">
+<option value="easy">CPU Easy</option>
+<option value="normal" selected>CPU Normal</option>
+<option value="hard">CPU Hard</option>
+<option value="insane">CPU Insane</option>
+</select>
+<div id="info">プレイヤー1の番</div>
+<div id="powerBox"><div id="power"></div></div>
+</div>
+<canvas id="game" width="360" height="640"></canvas>
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+const info=document.getElementById("info");
+const powerBar=document.getElementById("power");
+const R=10,W=360,H=640;
+let balls=[],turn=1,playerType={1:null,2:null};
+let dragging=false,sx=0,sy=0,mx=0,my=0;
+let gameOver=false,cpuThinking=false;
+
+const pockets=[
+{x:0,y:0},{x:W/2,y:0},{x:W,y:0},
+{x:0,y:H},{x:W/2,y:H},{x:W,y:H}
+];
+
+// ================= INIT =================
+function startGame(){
+  balls=[];
+  gameOver=false;
+  turn=1;
+  playerType={1:null,2:null};
+  info.textContent="プレイヤー1の番";
+
+  balls.push({x:W/2,y:H-80,vx:0,vy:0,type:"cue",alive:true});
+
+  let layout=[
+    "solid","stripe","solid",
+    "stripe","eight","stripe",
+    "solid","stripe","solid"
+  ];
+  let i=0;
+  for(let y=0;y<3;y++){
+    for(let x=0;x<3;x++){
+      balls.push({
+        x:W/2-20+x*20,
+        y:140+y*20,
+        vx:0,vy:0,
+        type:layout[i++],
+        alive:true
+      });
+    }
+  }
+}
+startGame();
+
+// ================= DRAW =================
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  pockets.forEach(p=>{
+    ctx.beginPath();
+    ctx.arc(p.x,p.y,18,0,Math.PI*2);
+    ctx.fillStyle="#000";
+    ctx.fill();
+  });
+  balls.forEach(b=>{
+    if(!b.alive) return;
+    ctx.beginPath();
+    ctx.fillStyle="rgba(0,0,0,0.3)";
+    ctx.arc(b.x+2,b.y+2,R,0,Math.PI*2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.fillStyle =
+      b.type==="cue"?"white":
+      b.type==="solid"?"#e53935":
+      b.type==="stripe"?"#fdd835":"#000";
+    ctx.arc(b.x,b.y,R,0,Math.PI*2);
+    ctx.fill();
+  });
+  if(dragging){
+    ctx.strokeStyle="white";
+    ctx.setLineDash([5,5]);
+    ctx.beginPath();
+    ctx.moveTo(sx,sy);
+    ctx.lineTo(mx,my);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  requestAnimationFrame(draw);
+}
+
+// ================= PHYSICS =================
+function update(){
+  let moving=false;
+  balls.forEach(b=>{
+    if(!b.alive) return;
+    b.x+=b.vx;b.y+=b.vy;
+    b.vx*=0.985;b.vy*=0.985;
+    if(Math.abs(b.vx)+Math.abs(b.vy)>0.05) moving=true;
+    if(b.x<R||b.x>W-R) b.vx*=-1;
+    if(b.y<R||b.y>H-R) b.vy*=-1;
+    pockets.forEach(p=>{
+      if(Math.hypot(b.x-p.x,b.y-p.y)<18){
+        pocket(b);
+      }
+    });
+  });
+  collide();
+  if(!moving && !gameOver && !cpuThinking && turn===2){
+    cpuShot();
+  }
+  requestAnimationFrame(update);
+}
+
+// ================= LOGIC =================
+function pocket(ball){
+  if(!ball.alive) return;
+  ball.alive=false;
+  if(ball.type==="cue"){resetCue();return;}
+  if(ball.type==="eight"){
+    if(playerType[turn] && balls.filter(b=>b.type===playerType[turn] && b.alive).length===0){
+      win(turn);
+    }else{win(turn===1?2:1);}
+    return;
+  }
+  if(!playerType[turn]){
+    playerType[turn]=ball.type;
+    playerType[turn===1?2:1]=ball.type==="solid"?"stripe":"solid";
+  }
+}
+function resetCue(){
+  let c=balls.find(b=>b.type==="cue");
+  c.x=W/2;c.y=H-80;c.vx=c.vy=0;
+  turn=turn===1?2:1;
+  info.textContent="プレイヤー"+turn+"の番";
+}
+function collide(){
+  for(let i=0;i<balls.length;i++){
+    for(let j=i+1;j<balls.length;j++){
+      let a=balls[i],b=balls[j];
+      if(!a.alive||!b.alive) continue;
+      let dx=b.x-a.x,dy=b.y-a.y;
+      let d=Math.hypot(dx,dy);
+      if(d<2*R){
+        let nx=dx/d,ny=dy/d;
+        let p=2*(a.vx*nx+a.vy*ny-b.vx*nx-b.vy*ny)/2;
+        a.vx-=p*nx;a.vy-=p*ny;
+        b.vx+=p*nx;b.vy+=p*ny;
+      }
+    }
+  }
+}
+
+// ================= CPU =================
+function cpuShot(){
+  cpuThinking=true;
+  const level=document.getElementById("cpuLevel").value;
+  info.textContent="CPU 思考中…";
+
+  setTimeout(()=>{
+    const cue=balls.find(b=>b.type==="cue");
+    let targets=balls.filter(b=>b.alive && (playerType[2]?b.type===playerType[2]:b.type!=="cue"));
+    if(targets.length===0) targets=balls.filter(b=>b.type==="eight" && b.alive);
+    let best=null,bestScore=-Infinity;
+    targets.forEach(ball=>{
+      pockets.forEach(p=>{
+        let dx=ball.x-cue.x,dy=ball.y-cue.y,distCue=Math.hypot(dx,dy);
+        let dx2=p.x-ball.x,dy2=p.y-ball.y,distPocket=Math.hypot(dx2,dy2);
+        let score=1000-distCue-distPocket;
+        if(level==="easy") score*=Math.random()*0.7;
+        if(level==="normal") score*=0.9+Math.random()*0.2;
+        if(level==="hard") score*=1;
+        if(level==="insane") score*=1.1;
+        if(score>bestScore){bestScore=score;best={ball,pocket:p};}
+      });
+    });
+    if(!best) return;
+    let dx=best.ball.x-cue.x,dy=best.ball.y-cue.y,len=Math.hypot(dx,dy);
+    let power=level==="easy"?4:level==="normal"?5.5:level==="hard"?6.5:7.5;
+    let error=level==="easy"?0.6:level==="normal"?0.25:level==="hard"?0.1:0.02;
+    dx+=(Math.random()-0.5)*100*error;
+    dy+=(Math.random()-0.5)*100*error;
+    cue.vx=dx/len*power;cue.vy=dy/len*power;
+    cpuThinking=false;turn=1;info.textContent="プレイヤー1の番";
+  },700);
+}
+
+// ================= INPUT =================
+canvas.addEventListener("pointerdown",e=>{
+  if(gameOver||turn!==1) return;
+  dragging=true;sx=e.offsetX;sy=e.offsetY;
+});
+canvas.addEventListener("pointermove",e=>{
+  mx=e.offsetX;my=e.offsetY;
+  let d=Math.hypot(sx-mx,sy-my);
+  powerBar.style.width=Math.min(100,d)+"%";
+});
+canvas.addEventListener("pointerup",e=>{
+  if(!dragging) return;
+  dragging=false;
+  let cue=balls.find(b=>b.type==="cue");
+  let dx=sx-e.offsetX,dy=sy-e.offsetY;
+  cue.vx=dx*0.08;cue.vy=dy*0.08;
+  turn=2;info.textContent="CPUの番";
+});
+
+function win(p){gameOver=true;info.textContent="🎉 プレイヤー"+p+" 勝利！";}
+draw();update();
+</script>
+</body>
+</html>
